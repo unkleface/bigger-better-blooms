@@ -4,8 +4,10 @@ import {
   getPlant, deletePlant, setInBloom, displayName, scientificNameHtml,
   PLANT_KINDS, PLANT_STATUSES, LIGHT_PRESETS,
 } from '../plants.js';
-import { html, formatDate, formatMoney, formatNumber, formatDateTime, toast } from '../util.js';
+import { html, formatDate, formatMoney, formatNumber, formatDateTime, toast, plural } from '../util.js';
 import { navigate } from '../router.js';
+import { listPhotos, addPhotos, objectUrl, releaseObjectUrls, PHOTO_TAGS } from '../photos.js';
+import { openViewer } from './photoViewer.js';
 
 function lightText(light) {
   const { minFc, maxFc } = light || {};
@@ -28,7 +30,7 @@ function row(label, value, { multiline = false } = {}) {
     </div>`;
 }
 
-export async function renderPlantDetail(root, id) {
+export async function renderPlantDetail(root, id, { scrollTo } = {}) {
   const p = await getPlant(id);
   if (!p) {
     root.innerHTML = html`
@@ -40,6 +42,10 @@ export async function renderPlantDetail(root, id) {
 
   const name = displayName(p);
   const hasSci = p.genus || p.species || p.hybridName;
+  const photos = await listPhotos(p.id);
+  const cover = photos.find((ph) => ph.id === p.coverPhotoId);
+  const tagIcons = (ph) => ph.tags.map((t) => PHOTO_TAGS[t]?.split(' ')[0]).join('');
+  releaseObjectUrls(); // free the pictures from the last time this page was drawn
 
   root.innerHTML = html`
     <header class="page-head with-back">
@@ -47,7 +53,11 @@ export async function renderPlantDetail(root, id) {
       <a class="btn small" href="#/plant/${p.id}/edit">Edit</a>
     </header>
 
-    <section class="card hero">
+    <section class="card hero${cover ? ' has-cover' : ''}">
+      ${cover ? html`
+        <button class="cover-photo" data-open="${cover.id}" aria-label="Open cover photo">
+          <img src="${objectUrl(cover.image || cover.thumb)}" alt="${cover.caption || name}">
+        </button>` : ''}
       <div class="tag-big" aria-label="Tag number ${p.tagNumber}"><span>TAG</span>#${p.tagNumber}</div>
       <h1 class="plant-title">${name}</h1>
       ${hasSci && p.name ? html`<p class="sci big">${scientificNameHtml(p)}</p>` : ''}
@@ -59,6 +69,27 @@ export async function renderPlantDetail(root, id) {
         <span>🌸 In bloom now</span>
         <input type="checkbox" role="switch" id="bloom" ${p.inBloom ? 'checked' : ''}>
       </label>
+    </section>
+
+    <section class="card" id="photos-card">
+      <div class="card-head">
+        <h2>Photos${photos.length ? html` <span class="count">${photos.length}</span>` : ''}</h2>
+        <label class="btn small primary file-btn" id="photo-add">
+          ＋ Add photos
+          <input type="file" id="photo-file" accept="image/*" multiple class="sr-only">
+        </label>
+      </div>
+      <p class="hint" id="photo-status" role="status"></p>
+      ${photos.length ? html`
+        <ul class="photo-grid">
+          ${photos.map((ph) => html`
+            <li><button class="thumb" data-open="${ph.id}" aria-label="Photo from ${formatDate(ph.takenAt)}${ph.caption ? `: ${ph.caption}` : ''}">
+              <img src="${objectUrl(ph.thumb || ph.image)}" alt="" loading="lazy">
+              ${ph.id === p.coverPhotoId ? html`<span class="thumb-cover" title="Cover photo">★</span>` : ''}
+              ${ph.tags.length ? html`<span class="thumb-tags">${tagIcons(ph)}</span>` : ''}
+            </button></li>`)}
+        </ul>` : html`
+        <p class="muted small">No photos yet. Take one now, or pick some from your library. The first one becomes the plant’s cover photo.</p>`}
     </section>
 
     <section class="card">
@@ -113,6 +144,46 @@ export async function renderPlantDetail(root, id) {
       <button class="btn danger block" id="delete">Delete plant</button>
     </div>
   `;
+
+  // ---- Photos ----
+  const rerender = (opts) => renderPlantDetail(root, id, opts);
+
+  root.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => {
+    openViewer(root, {
+      plant: p,
+      photos: [...photos],
+      index: photos.findIndex((ph) => ph.id === b.dataset.open),
+      onClose: (changed) => { if (changed) rerender({ scrollTo: 'keep' }); },
+    });
+  }));
+
+  const fileInput = root.querySelector('#photo-file');
+  fileInput.addEventListener('change', async () => {
+    const files = [...fileInput.files];
+    fileInput.value = '';
+    if (!files.length) return;
+    const label = root.querySelector('#photo-add');
+    const status = root.querySelector('#photo-status');
+    label.classList.add('busy');
+    status.classList.remove('field-error');
+    status.textContent = files.length === 1 ? 'Adding photo…' : `Adding photos… 0 of ${files.length}`;
+    const { added, failed } = await addPhotos(p.id, files, {
+      onProgress: (done, total) => { if (total > 1) status.textContent = `Adding photos… ${done} of ${total}`; },
+    });
+    label.classList.remove('busy');
+    if (added.length) toast(`Added ${plural(added.length, 'photo')} 📷`);
+    if (failed.length) {
+      await rerender({ scrollTo: '#photos-card' });
+      const s = root.querySelector('#photo-status');
+      s.textContent = `${plural(failed.length, 'photo')} couldn’t be added: ${failed[0].message}`;
+      s.classList.add('field-error');
+      return;
+    }
+    rerender({ scrollTo: '#photos-card' });
+  });
+
+  if (scrollTo === 'keep') { /* stay where you were */ }
+  else if (scrollTo) root.querySelector(scrollTo)?.scrollIntoView({ block: 'start' });
 
   root.querySelector('#bloom').addEventListener('change', async (e) => {
     await setInBloom(p.id, e.target.checked);

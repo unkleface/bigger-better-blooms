@@ -8,6 +8,7 @@ import { html, raw, centsToInput, parsePriceToCents, toast } from '../util.js';
 import { navigate } from '../router.js';
 import { hasApiKey, readPlantsFromImages } from '../ai.js';
 import { setPendingImport } from './importReview.js';
+import { addPhotos } from '../photos.js';
 
 export async function renderPlantForm(root, id) {
   const isNew = !id;
@@ -54,6 +55,10 @@ export async function renderPlantForm(root, id) {
             <input type="file" id="ai-file" accept="image/*" multiple class="sr-only">
           </label>
           <p class="hint" id="ai-status">Take or choose up to 5 photos: a plant tag, a list or spreadsheet screenshot, a receipt or a care sheet.</p>
+          <label class="check-row" id="ai-keep-row" hidden>
+            <input type="checkbox" id="ai-keep" checked>
+            <span id="ai-keep-text">Also save this photo to the plant (tagged 🏷️ Label)</span>
+          </label>
         </section>` : isNew ? html`
         <p class="hint ai-hint">Tip: add your Anthropic key in <a href="#/settings">Settings</a> to fill this form from a photo.</p>` : ''}
 
@@ -209,6 +214,7 @@ export async function renderPlantForm(root, id) {
 
   // ---- Fill from photo (Claude) ----
   const aiFile = root.querySelector('#ai-file');
+  let aiFiles = []; // the photos Claude read, to keep on the plant if wanted
   aiFile?.addEventListener('change', async () => {
     const files = [...aiFile.files];
     aiFile.value = '';
@@ -230,6 +236,9 @@ export async function renderPlantForm(root, id) {
         if (result.message) status.textContent += ` ${result.message}`;
         updateKind();
         updatePresetHighlight();
+        aiFiles = files;
+        root.querySelector('#ai-keep-text').textContent = `Also save ${files.length === 1 ? 'this photo' : 'these photos'} to the plant (tagged 🏷️ Label)`;
+        root.querySelector('#ai-keep-row').hidden = false;
       } else {
         setPendingImport(result);
         navigate('#/import');
@@ -339,7 +348,13 @@ export async function renderPlantForm(root, id) {
 
     try {
       const saved = await savePlant(updated);
-      toast(isNew ? `Added ${displayName(saved)} 🌱` : 'Saved');
+      let photoNote = '';
+      if (aiFiles.length && root.querySelector('#ai-keep')?.checked) {
+        // A label or receipt shot isn't made the cover; a real plant photo will be.
+        const { added } = await addPhotos(saved.id, aiFiles, { tags: ['label'], setCover: false });
+        if (added.length) photoNote = ` + ${added.length === 1 ? 'photo' : `${added.length} photos`}`;
+      }
+      toast(isNew ? `Added ${displayName(saved)}${photoNote} 🌱` : `Saved${photoNote}`);
       navigate(`#/plant/${saved.id}`, { replace: true });
     } catch (err) {
       formError.textContent = `Couldn’t save: ${err.message}`;

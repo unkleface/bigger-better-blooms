@@ -3,6 +3,7 @@
 import { listPlants, scientificNameHtml, scientificNameText, displayName, PLANT_STATUSES } from '../plants.js';
 import { getLastBackupAt } from '../backup.js';
 import { html, raw, plural, daysBetween } from '../util.js';
+import { coverThumbs, objectUrl } from '../photos.js';
 
 const FILTER_KEY = 'bbb.filters';
 const CLOSED_KEY = 'bbb.closedFolders';
@@ -25,6 +26,8 @@ const genusOf = (p) => p.genus || NO_GENUS;
 export async function renderDashboard(root) {
   const plants = await listPlants();
   const lastBackupAt = await getLastBackupAt();
+  const thumbs = await coverThumbs(plants);
+  const thumbUrls = new Map([...thumbs].map(([id, blob]) => [id, objectUrl(blob)]));
   const filters = loadFilters();
   const closed = loadClosed();
 
@@ -142,10 +145,15 @@ export async function renderDashboard(root) {
             <ul class="plant-list">
               ${list.map((p) => html`
                 <li><a class="plant-row" href="#/plant/${p.id}">
-                  <span class="tag">#${p.tagNumber}</span>
+                  <span class="row-thumb${thumbUrls.has(p.id) ? '' : ' empty'}" aria-hidden="true">
+                    ${thumbUrls.has(p.id) ? html`<img src="${thumbUrls.get(p.id)}" alt="" loading="lazy">` : raw(leafSvg)}
+                  </span>
                   <span class="plant-text">
                     <span class="plant-name">${displayName(p)}</span>
-                    ${p.name && (p.genus || p.species || p.hybridName) ? html`<span class="sci">${scientificNameHtml(p)}</span>` : ''}
+                    <span class="row-meta">
+                      <span class="tag">#${p.tagNumber}</span>
+                      ${p.name && (p.genus || p.species || p.hybridName) ? html`<span class="sci">${scientificNameHtml(p)}</span>` : ''}
+                    </span>
                     ${p.status !== 'active' ? html`<span class="muted small">${PLANT_STATUSES[p.status]}</span>` : ''}
                   </span>
                   ${p.inBloom ? html`<span class="pill bloom">In bloom</span>` : ''}
@@ -203,4 +211,5 @@ export async function renderDashboard(root) {
   drawFolders();
 }
 
+const leafSvg = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21c0-6 0-10 6-15-1 7-3 11-6 12"/><path d="M12 21c0-4-1-7-6-10 0 5 2 8 6 9"/></svg>`;
 const orchidSvg = `<svg viewBox="0 0 120 120" width="96" height="96"><g fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"><path d="M60 58c-8-22-30-30-40-22s2 30 30 30"/><path d="M60 58c8-22 30-30 40-22s-2 30-30 30"/><path d="M60 56c-6-14-4-30 0-38 4 8 6 24 0 38z"/><path d="M52 64c-14 6-22 22-16 30 8 4 20-10 24-26"/><path d="M68 64c14 6 22 22 16 30-8 4-20-10-24-26"/><path d="M54 66c0 10 3 16 6 18 3-2 6-8 6-18"/></g></svg>`;

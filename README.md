@@ -80,6 +80,18 @@ npm run dev
 Every time new changes are pushed to GitHub, the site updates itself. The
 installed app shows an **Update** banner when a new version is ready.
 
+## Photos
+
+On a plant's page, tap **Add photos** to take a picture or pick several from your
+library. The first one becomes the plant's cover, shown on the home screen and at the
+top of its page. Tap any photo to see it full screen, swipe between photos, and set the
+date taken, a caption, quick tags (Bloom, New growth, Roots, Pest, Repot, Label), the
+cover, or delete it.
+
+Photos are stored in the app on your phone, shrunk to about 0.5 MB each. Your originals
+in the Photos app are never changed. Backups include photos unless you switch that off
+on the Backup screen.
+
 ## Claude AI features (bring your own key)
 
 The **Settings** tab lets each person connect their own Anthropic API key. Then on
@@ -126,7 +138,7 @@ in the form. If it finds several plants, you get a list to review first.
 - **retiredTags**: numbers that were used before and are never auto-assigned again.
 - **events**: (later) every care action and observation: watering, spike
   spotted, first flower, repotted…
-- **photos**: (later) pictures with the date taken and tags, linked to events.
+- **photos**: each plant's pictures (shrunk to 2048 px, plus a small preview), with the date taken, a caption and quick tags. Can later be linked to a care-log entry or bloom cycle. A plant's `coverPhotoId` points to its cover photo.
 - **cycles**: (later) groups of events, e.g. a bloom from spike to spent.
 - **locations**, **reminders**, **settings**, **snapshots** (safety copy before a restore).
 

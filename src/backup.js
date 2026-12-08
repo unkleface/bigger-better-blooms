@@ -2,8 +2,9 @@
 //
 // A backup is one text file (JSON) holding every table in the database.
 // It records the app name and a format version, so future versions of the
-// app can still read old backups. Pictures (added in a later stage) are
-// turned into text inside the same file, so one file holds everything.
+// app can still read old backups. Photos are turned into text inside the
+// same file, so one file holds everything. A lighter backup can leave the
+// photos out ("photosIncluded: false").
 
 import { db, getSetting, setSetting } from './db.js';
 import { normalizePlant, generateTagNumber } from './plants.js';
@@ -46,6 +47,7 @@ async function encode(value) {
 }
 
 async function decode(value) {
+  if (value instanceof Blob) return value; // safety copies keep pictures as they are
   if (value && typeof value === 'object' && typeof value.$blob === 'string') {
     return (await fetch(value.$blob)).blob();
   }
@@ -60,27 +62,32 @@ async function decode(value) {
 
 // ---------- Export ----------
 
-export async function buildBackupData() {
+// includePhotos: false leaves photos out (a much smaller file).
+// forFile: false keeps pictures as pictures (for the on-device safety copy),
+// instead of turning them into text.
+export async function buildBackupData({ includePhotos = true, forFile = true } = {}) {
   const tables = {};
   for (const name of TABLES) {
+    if (name === 'photos' && !includePhotos) { tables.photos = []; continue; }
     let rows = await db.table(name).toArray();
     if (name === 'settings') rows = rows.filter((r) => !SECRET_SETTINGS.has(r.key));
-    tables[name] = await encode(rows);
+    tables[name] = forFile ? await encode(rows) : rows;
   }
   return {
     app: APP_ID,
     format: BACKUP_FORMAT,
     dbVersion: db.verno,
     exportedAt: new Date().toISOString(),
+    photosIncluded: includePhotos,
     counts: Object.fromEntries(TABLES.map((n) => [n, tables[n].length])),
     tables,
   };
 }
 
-export async function buildBackupFile() {
-  const data = await buildBackupData();
+export async function buildBackupFile({ includePhotos = true } = {}) {
+  const data = await buildBackupData({ includePhotos });
   const text = JSON.stringify(data, null, 1);
-  const name = `blooms-backup-${todayISO()}.json`;
+  const name = `blooms-backup-${todayISO()}${includePhotos ? '' : '-no-photos'}.json`;
   return { file: new File([text], name, { type: 'application/json' }), data };
 }
 
@@ -122,7 +129,9 @@ export async function readBackupFile(file) {
     summary: {
       plants: plants.length,
       exportedAt: data.exportedAt ? new Date(data.exportedAt) : null,
-      other: TABLES.filter((n) => n !== 'plants' && n !== 'settings' && n !== 'retiredTags')
+      photos: Array.isArray(data.tables.photos) ? data.tables.photos.length : 0,
+      photosIncluded: data.photosIncluded !== false,
+      other: TABLES.filter((n) => !['plants', 'settings', 'retiredTags', 'photos'].includes(n))
         .reduce((sum, n) => sum + (Array.isArray(data.tables[n]) ? data.tables[n].length : 0), 0),
     },
   };
@@ -149,7 +158,7 @@ const allTables = () => [...TABLES.map((n) => db.table(n)), db.snapshots];
 
 export async function restoreReplace(data) {
   const tables = await prepareTables(data);
-  const safety = await buildBackupData(); // automatic safety copy
+  const safety = await buildBackupData({ forFile: false }); // automatic safety copy
   await db.transaction('rw', allTables(), async () => {
     await db.snapshots.put({ id: 'before-restore', createdAt: Date.now(), data: safety });
     for (const name of TABLES) {
@@ -158,6 +167,11 @@ export async function restoreReplace(data) {
         const keep = (await db.settings.toArray()).filter((r) => DEVICE_ONLY_SETTINGS.has(r.key));
         await db.settings.clear();
         await db.settings.bulkPut([...tables.settings, ...keep]);
+      } else if (name === 'photos' && data.photosIncluded === false) {
+        // The file has no photos: keep this device's photos of the plants
+        // being restored, instead of wiping them.
+        const keepIds = new Set(tables.plants.map((p) => p.id));
+        await db.photos.filter((ph) => !keepIds.has(ph.plantId)).delete();
       } else {
         await db.table(name).clear();
         await db.table(name).bulkPut(tables[name]);
@@ -175,7 +189,7 @@ export async function restoreReplace(data) {
 
 export async function restoreMerge(data) {
   const tables = await prepareTables(data);
-  const safety = await buildBackupData();
+  const safety = await buildBackupData({ forFile: false });
   const renumbered = [];
   let plantsAdded = 0;
   let plantsSkipped = 0;

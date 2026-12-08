@@ -6,6 +6,7 @@ import {
 } from '../backup.js';
 import { html, formatDateTime, plural, toast, daysBetween } from '../util.js';
 import { requestPersistentStorage } from '../db.js';
+import { photoStorage, formatBytes } from '../photos.js';
 
 const isAppleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent)
   || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -14,6 +15,7 @@ export async function renderBackup(root) {
   const lastBackupAt = await getLastBackupAt();
   const snapshot = await getRestoreSnapshot();
   const persisted = await requestPersistentStorage();
+  const photoInfo = await photoStorage();
   const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
   root.innerHTML = html`
@@ -23,6 +25,12 @@ export async function renderBackup(root) {
       <h2>Back up</h2>
       <p>Saves your whole collection to one file. Keep it somewhere safe, such as iCloud Drive, so you never lose your plants.</p>
       <p class="muted small">Last backup: <strong id="last-backup">${lastBackupAt ? `${formatDateTime(lastBackupAt)} (${daysBetween(lastBackupAt) === 0 ? 'today' : `${plural(daysBetween(lastBackupAt), 'day')} ago`})` : 'never'}</strong></p>
+      ${photoInfo.count ? html`
+        <label class="switch-row">
+          <span>Include photos <span class="muted small">(${plural(photoInfo.count, 'photo')}, about ${formatBytes(photoInfo.bytes * 1.34)})</span></span>
+          <input type="checkbox" role="switch" id="with-photos" checked>
+        </label>
+        <p class="hint">Turn off for a small, quick backup of just your plant details.</p>` : ''}
       <button class="btn primary block" id="make">Create backup file</button>
       <div id="ready" hidden>
         <p class="ok-text" id="ready-text"></p>
@@ -53,6 +61,7 @@ export async function renderBackup(root) {
         <li>Your data is stored only on this device, inside this app. Nothing is uploaded anywhere.</li>
         <li>On iPhone, the Home Screen app and Safari keep <strong>separate</strong> data. Use one of them for your real collection; to move data between them, back up in one and restore in the other.</li>
         <li>Storage protection: <strong>${persisted ? 'on: the device will keep this data' : standalone ? 'not confirmed by this device' : 'off: add the app to your Home Screen for the best protection'}</strong>.</li>
+        ${photoInfo.count ? html`<li>Photos stored in this app: <strong>${plural(photoInfo.count, 'photo')}, ${formatBytes(photoInfo.bytes)}</strong>. Your originals in the Photos app are separate and never changed.</li>` : ''}
         <li>Back up regularly. The home screen reminds you after ${plural(14, 'day')}.</li>
       </ul>
     </section>
@@ -72,13 +81,14 @@ export async function renderBackup(root) {
     e.target.disabled = true;
     e.target.textContent = 'Preparing…';
     try {
-      const result = await buildBackupFile();
+      const includePhotos = root.querySelector('#with-photos')?.checked ?? true;
+      const result = await buildBackupFile({ includePhotos });
       file = result.file;
       if (url) URL.revokeObjectURL(url);
       url = URL.createObjectURL(file);
       dl.href = url;
       dl.download = file.name;
-      root.querySelector('#ready-text').textContent = `✓ Ready: ${file.name} (${plural(result.data.counts.plants, 'plant')})`;
+      root.querySelector('#ready-text').textContent = `✓ Ready: ${file.name} (${plural(result.data.counts.plants, 'plant')}${result.data.counts.photos ? `, ${plural(result.data.counts.photos, 'photo')}` : ''}, ${formatBytes(file.size)})`;
       shareBtn.hidden = !(navigator.canShare && navigator.canShare({ files: [file] }));
       ready.hidden = false;
       e.target.textContent = 'Create a fresh backup file';
@@ -129,7 +139,8 @@ export async function renderBackup(root) {
     panel.innerHTML = html`
       <div class="restore-summary">
         <p><strong>${chosen.name}</strong></p>
-        <p>${plural(summary.plants, 'plant')}${summary.other ? `, ${plural(summary.other, 'other record')}` : ''}${summary.exportedAt ? ` · made ${formatDateTime(summary.exportedAt)}` : ''}</p>
+        <p>${plural(summary.plants, 'plant')}${summary.photos ? `, ${plural(summary.photos, 'photo')}` : ''}${summary.other ? `, ${plural(summary.other, 'other record')}` : ''}${summary.exportedAt ? ` · made ${formatDateTime(summary.exportedAt)}` : ''}</p>
+        ${summary.photosIncluded ? '' : html`<p class="small muted">Made without photos. Photos already on this device are kept.</p>`}
       </div>
       <button class="btn block" id="merge">Add missing plants only</button>
       <p class="hint">Keeps everything already here and adds plants from the file that aren’t on this device.</p>

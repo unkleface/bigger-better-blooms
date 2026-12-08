@@ -4,8 +4,12 @@
 //   #/plant/<id>       -> a plant's page
 //   #/plant/<id>/edit  -> edit a plant
 //   #/backup           -> backup & restore
+//   #/settings         -> Claude AI key
+//   #/import           -> review plants Claude found in a photo
 // Using "#" addresses means the app works from any folder on any web host,
 // and offline, with no server setup.
+
+import { releaseObjectUrls } from './photos.js';
 
 const routes = [];
 const scrollMemory = new Map();
@@ -32,6 +36,8 @@ async function render() {
     const m = hash.match(pattern);
     if (!m) continue;
     current = hash;
+    releaseObjectUrls(); // free pictures shown on the previous screen
+    document.body.classList.remove('viewer-open');
     try {
       await view(root, ...m.slice(1).map(decodeURIComponent));
     } catch (err) {
