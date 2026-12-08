@@ -95,9 +95,14 @@ on the Backup screen.
 ## Claude AI features (bring your own key)
 
 The **Settings** tab lets each person connect their own Anthropic API key. Then on
-**Add plant** you can tap **Fill in from a photo** and pick a picture of a plant tag,
-a list or spreadsheet screenshot, a receipt or a care sheet. Claude reads it and fills
-in the form. If it finds several plants, you get a list to review first.
+**Add plant**, tap **📷 Add photos** and take or pick pictures of the flower or plant,
+its tag, a receipt or listing, a list or spreadsheet screenshot, or a care sheet. Claude
+fills in what it can: from a plant photo it identifies the genus (and species or hybrid
+when it's fairly sure) and describes what it sees, and says how sure it is; text on a
+tag or receipt always wins. Care fields are only filled when a photo shows care
+information. The photos are saved with the plant: a plant photo becomes the cover, and
+tag or receipt shots are tagged Label. If a photo lists several plants, you get a list
+to review first. Without a key, the photos are simply saved with the plant.
 
 - Each person pays for their own use through their own key. Nobody shares a bill.
 - The key stays on that device only. It is never put in backup files and never sent

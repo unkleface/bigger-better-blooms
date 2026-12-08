@@ -110,6 +110,7 @@ async function prepareImage(file) {
 // ---------- Reading plants from photos ----------
 
 const str = { type: 'string' };
+export const IMAGE_KINDS = ['plant-photo', 'plant-tag', 'list-or-spreadsheet', 'listing-or-receipt', 'care-sheet', 'other'];
 const PLANT_SCHEMA = {
   type: 'object',
   additionalProperties: false,
@@ -130,9 +131,20 @@ const PLANT_SCHEMA = {
 const RESULT_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['imageKind', 'plants', 'message'],
+  required: ['imageKind', 'images', 'plants', 'message'],
   properties: {
-    imageKind: { type: 'string', enum: ['plant-tag', 'list-or-spreadsheet', 'listing-or-receipt', 'care-sheet', 'plant-photo', 'other'] },
+    imageKind: { type: 'string', enum: IMAGE_KINDS },
+    // What each image shows, in the order sent (used to pick the cover photo
+    // and to tag label/receipt shots).
+    images: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['index', 'kind'],
+        properties: { index: { type: 'integer' }, kind: { type: 'string', enum: IMAGE_KINDS } },
+      },
+    },
     plants: { type: 'array', items: PLANT_SCHEMA },
     message: str,
   },
@@ -140,10 +152,16 @@ const RESULT_SCHEMA = {
 
 const SYSTEM_PROMPT = `You read photos and screenshots for an orchid collection app and turn what they show into plant records.
 
-The images can be plant tags (printed or handwritten), screenshots of lists or spreadsheets, seller listings, receipts or order confirmations, or care sheets. Several images may show the same plant (for example the front and back of a tag): combine them into one record. A list, spreadsheet or receipt with several plants gives one record per plant.
+The images can be photos of the plant or flower itself, plant tags (printed or handwritten), screenshots of lists or spreadsheets, seller listings, receipts or order confirmations, or care sheets. The images are numbered starting at 1. Several images may show the same plant (for example a flower photo plus the front and back of its tag): combine them into one record. A list, spreadsheet or receipt with several plants gives one record per plant.
+
+Photos of the plant or flower itself:
+- Identify the orchid from what you see: the genus, and the species or hybrid (grex) name only when the flower is distinctive enough to be fairly sure. Don't guess a hybrid name from looks alone unless it is a very well-known, distinctive one.
+- Describe what you see in notes: flower color and pattern, size, number of flowers or spikes, buds, leaf and growth condition, the pot and medium if visible. Mention visible problems (yellowing, spots, pests) in pestNotes.
+- In message, say what you think it is and how sure you are, e.g. "Looks like a Phalaenopsis (fairly sure); the exact hybrid can't be told from a photo."
+- Text on tags, labels, listings or receipts always wins over an identification from looks. If they disagree, use the text and mention the difference in message.
 
 Rules:
-- Record only what the images show. Leave a field as an empty string when the images don't give it. Never fill care details from your own knowledge; the person can look those up separately.
+- Record only what the images show or what you identify from a plant photo. Leave a field as an empty string when the images don't give it. Never fill care details (light, watering, fertilizer, dormancy, potting mix) from your own knowledge, only from care information written on the images.
 - genus: the full genus name with a capital letter. Expand abbreviations (Phal. = Phalaenopsis, Den. = Dendrobium, Paph. = Paphiopedilum, C. = Cattleya, Lc. = Laeliocattleya, Blc. = Brassolaeliocattleya, Rlc. = Rhyncholaeliocattleya, Rth. = Rhyncattleanthe, Bc. = Brassocattleya, Onc. = Oncidium, Milt. = Miltonia, Mtssa. = Miltassia, Zygo. = Zygopetalum, V. = Vanda, Cym. = Cymbidium, Masd. = Masdevallia, Bulb. = Bulbophyllum).
 - kind: "species" for a species (lowercase epithet, including var. or forma), "hybrid" for a grex name (capitalized, e.g. Sogo Yukidian) or anything with ×, otherwise "unknown".
 - species: the epithet only, e.g. "amabilis" or "loddigesii var. coerulea". hybridName: the grex only, e.g. "Sogo Yukidian". cultivar: the clone name without quotes, e.g. "V3".
@@ -155,9 +173,10 @@ Rules:
 - price: the amount paid as a plain number, e.g. "24.99". source: the seller or store.
 - watering, fertilizer, dormancy, pottingMix, pestNotes: short notes copied or summarized from the images.
 - notes: anything else useful on the images (flower color, fragrance, size, lot number, location, light description), in a sentence or two.
-- message: one short sentence for the person, e.g. what you found or what you couldn't read. If nothing about orchids is in the images, return no plants and say so.`;
+- images: one entry per image, with its number and what it shows.
+- message: one or two short sentences for the person, e.g. what you found, how sure an identification is, or what you couldn't read. If nothing about orchids is in the images, return no plants and say so.`;
 
-// Sends 1–5 photos to Claude and returns { imageKind, plants: [...], message }.
+// Sends 1–5 photos to Claude and returns { imageKind, imageKinds, plants: [...], message }.
 // Each plant is already cleaned into the app's field formats.
 export async function readPlantsFromImages(files) {
   const list = [...files].slice(0, MAX_IMAGES);
@@ -179,8 +198,11 @@ export async function readPlantsFromImages(files) {
       messages: [{
         role: 'user',
         content: [
-          ...images.map((data) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } })),
-          { type: 'text', text: images.length > 1 ? `Here are ${images.length} images. Extract the plant records.` : 'Extract the plant record(s) from this image.' },
+          ...images.flatMap((data, n) => [
+            { type: 'text', text: `Image ${n + 1}:` },
+            { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } },
+          ]),
+          { type: 'text', text: images.length > 1 ? `Those are ${images.length} images. Extract the plant records.` : 'Extract the plant record(s) from this image.' },
         ],
       }],
     });
@@ -188,8 +210,12 @@ export async function readPlantsFromImages(files) {
     if (response.stop_reason === 'max_tokens') throw new AiError('too-long', 'There was too much to read at once. Try fewer photos, or a screenshot with fewer rows.');
     const out = response.parsed_output;
     if (!out) throw new AiError('parse', 'Claude’s answer couldn’t be read. Please try again.');
+    // kinds[i] = what image i shows (images are numbered from 1 for Claude).
+    const kinds = list.map((_, n) => (out.images || []).find((im) => im.index === n + 1)?.kind
+      || (list.length === 1 ? out.imageKind : 'other'));
     return {
       imageKind: out.imageKind,
+      imageKinds: kinds,
       message: out.message,
       plants: out.plants.map(cleanAiPlant).filter((p) => Object.keys(p).length > 0),
       usage: response.usage,

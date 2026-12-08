@@ -8,7 +8,7 @@ import { html, raw, centsToInput, parsePriceToCents, toast } from '../util.js';
 import { navigate } from '../router.js';
 import { hasApiKey, readPlantsFromImages } from '../ai.js';
 import { setPendingImport } from './importReview.js';
-import { addPhotos } from '../photos.js';
+import { addPhotos, objectUrl } from '../photos.js';
 
 export async function renderPlantForm(root, id) {
   const isNew = !id;
@@ -48,19 +48,16 @@ export async function renderPlantForm(root, id) {
     <form id="plant-form" novalidate>
       <div class="form-error" id="form-error" role="alert" hidden></div>
 
-      ${aiReady ? html`
-        <section class="card ai-card">
-          <label class="btn primary block ai-btn" id="ai-label">
-            ✨ ${isNew ? 'Fill from photo' : 'Fill empty fields from photo'}
-            <input type="file" id="ai-file" accept="image/*" multiple class="sr-only">
-          </label>
-          <p class="hint" id="ai-status">Take or choose up to 5 photos: a plant tag, a list or spreadsheet screenshot, a receipt or a care sheet.</p>
-          <label class="check-row" id="ai-keep-row" hidden>
-            <input type="checkbox" id="ai-keep" checked>
-            <span id="ai-keep-text">Also save this photo to the plant (tagged 🏷️ Label)</span>
-          </label>
-        </section>` : isNew ? html`
-        <p class="hint ai-hint">Tip: add your Anthropic key in <a href="#/settings">Settings</a> to fill this form from a photo.</p>` : ''}
+      <section class="card ai-card">
+        <label class="btn primary block ai-btn" id="ai-label">
+          📷 Add photos
+          <input type="file" id="ai-file" accept="image/*" multiple class="sr-only">
+        </label>
+        <p class="hint" id="ai-status">${aiReady
+          ? 'Take or choose photos of the flower or plant, its tag, a receipt or a care sheet. Claude fills in what it can.'
+          : raw(html`Photos are saved with the plant. Add your Anthropic key in <a href="#/settings">Settings</a> to have Claude fill in this form from them too.`.toString())}</p>
+        <ul class="form-photos" id="form-photos" hidden></ul>
+      </section>
 
       <fieldset class="card">
         <legend>Tag number</legend>
@@ -212,40 +209,67 @@ export async function renderPlantForm(root, id) {
     el.hidden = !message;
   }
 
-  // ---- Fill from photo (Claude) ----
+  // ---- Photos (and filling the form from them with Claude) ----
+  // Photos picked here are saved with the plant when you tap Add / Save.
+  // kind: 'plant' (a picture of the plant: can be the cover) or 'label'
+  // (a tag, receipt, list or care sheet: tagged 🏷️ Label, never the cover).
   const aiFile = root.querySelector('#ai-file');
-  let aiFiles = []; // the photos Claude read, to keep on the plant if wanted
-  aiFile?.addEventListener('change', async () => {
+  const pending = [];
+  const strip = root.querySelector('#form-photos');
+
+  function drawPending() {
+    strip.hidden = pending.length === 0;
+    strip.innerHTML = html`${pending.map((ph, n) => html`
+      <li>
+        <img src="${ph.url}" alt="">
+        ${ph.kind === 'label' ? html`<span class="thumb-tags" title="Label">🏷️</span>` : ''}
+        <button type="button" class="photo-remove" data-remove="${n}" aria-label="Remove this photo">×</button>
+      </li>`)}`;
+    strip.querySelectorAll('[data-remove]').forEach((b) => b.addEventListener('click', () => {
+      pending.splice(Number(b.dataset.remove), 1);
+      drawPending();
+    }));
+  }
+
+  aiFile.addEventListener('change', async () => {
     const files = [...aiFile.files];
     aiFile.value = '';
     if (!files.length) return;
+    const batch = files.map((file) => ({ file, kind: 'plant', url: objectUrl(file) }));
+    pending.push(...batch);
+    drawPending();
     const status = root.querySelector('#ai-status');
     const label = root.querySelector('#ai-label');
-    label.classList.add('busy');
     status.classList.remove('field-error');
-    status.textContent = `Reading ${files.length === 1 ? 'your photo' : `${files.length} photos`} with Claude… this can take up to a minute.`;
+    if (!aiReady) {
+      status.textContent = `${files.length === 1 ? 'Photo' : `${files.length} photos`} will be saved with the plant.`;
+      return;
+    }
+    const toRead = files.slice(0, 5);
+    label.classList.add('busy');
+    status.textContent = `Reading ${toRead.length === 1 ? 'your photo' : `${toRead.length} photos`} with Claude… this can take up to a minute.`;
     try {
-      const result = await readPlantsFromImages(files);
+      const result = await readPlantsFromImages(toRead);
+      result.imageKinds.forEach((k, n) => { if (k !== 'plant-photo' && k !== 'other') batch[n].kind = 'label'; });
+      drawPending();
       if (result.plants.length === 0) {
-        status.textContent = result.message || 'Claude didn’t find any plant details in that image.';
+        status.textContent = `${result.message || 'Claude couldn’t find plant details in that photo.'} The photo will still be saved with the plant.`;
       } else if (result.plants.length === 1) {
         const count = applyToForm(result.plants[0], { onlyEmpty: !isNew });
         status.textContent = count
-          ? `✓ Claude filled ${count} field${count === 1 ? '' : 's'} (highlighted). Check them, then tap ${isNew ? 'Add plant' : 'Save changes'}.`
-          : 'Claude found this plant, but there was nothing new to fill in.';
+          ? `✓ Claude filled ${count} field${count === 1 ? '' : 's'} (highlighted). Check them, then tap ${isNew ? 'Add plant' : 'Save'}.`
+          : 'Claude read the photo, but there was nothing new to fill in.';
         if (result.message) status.textContent += ` ${result.message}`;
+        if (files.length > toRead.length) status.textContent += ` (Claude read the first ${toRead.length} photos; all will be saved.)`;
         updateKind();
         updatePresetHighlight();
-        aiFiles = files;
-        root.querySelector('#ai-keep-text').textContent = `Also save ${files.length === 1 ? 'this photo' : 'these photos'} to the plant (tagged 🏷️ Label)`;
-        root.querySelector('#ai-keep-row').hidden = false;
       } else {
         setPendingImport(result);
         navigate('#/import');
         return;
       }
     } catch (err) {
-      status.textContent = err.message;
+      status.textContent = `${err.message} The photo will still be saved with the plant.`;
       status.classList.add('field-error');
     } finally {
       label.classList.remove('busy');
@@ -349,10 +373,14 @@ export async function renderPlantForm(root, id) {
     try {
       const saved = await savePlant(updated);
       let photoNote = '';
-      if (aiFiles.length && root.querySelector('#ai-keep')?.checked) {
-        // A label or receipt shot isn't made the cover; a real plant photo will be.
-        const { added } = await addPhotos(saved.id, aiFiles, { tags: ['label'], setCover: false });
-        if (added.length) photoNote = ` + ${added.length === 1 ? 'photo' : `${added.length} photos`}`;
+      if (pending.length) {
+        // Plant pictures first, so the cover is chosen from them.
+        const plantShots = pending.filter((ph) => ph.kind === 'plant').map((ph) => ph.file);
+        const labelShots = pending.filter((ph) => ph.kind === 'label').map((ph) => ph.file);
+        const a = await addPhotos(saved.id, plantShots);
+        const b = await addPhotos(saved.id, labelShots, { tags: ['label'], setCover: false });
+        const n = a.added.length + b.added.length;
+        if (n) photoNote = ` + ${n === 1 ? 'photo' : `${n} photos`}`;
       }
       toast(isNew ? `Added ${displayName(saved)}${photoNote} 🌱` : `Saved${photoNote}`);
       navigate(`#/plant/${saved.id}`, { replace: true });
