@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="description" content="Track your orchid collection.">
+    <meta name="theme-color" content="#f5f3ec">
+    <!-- iPhone: open full-screen from the Home Screen, with this name and icon -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="Blooms">
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+    <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml">
+    <title>Bigger, Better Blooms</title>
+  </head>
+  <body>
+    <main id="app"></main>
+
+    <nav class="tabbar" aria-label="Main">
+      <a href="#/" data-tab="home">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/></svg>
+        <span>Collection</span>
+      </a>
+      <a href="#/new" data-tab="new" class="tab-add">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        <span>Add plant</span>
+      </a>
+      <a href="#/backup" data-tab="backup">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/></svg>
+        <span>Backup</span>
+      </a>
+    </nav>
+
+    <noscript>This app needs JavaScript turned on.</noscript>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

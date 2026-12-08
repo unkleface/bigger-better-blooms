@@ -1,0 +1,23 @@
+{
+  "name": "bigger-better-blooms",
+  "version": "1.0.0",
+  "description": "Bigger, Better Blooms: an orchid collection tracker that runs on your phone.",
+  "scripts": {
+    "dev": "vite",
+    "phone": "vite --host",
+    "build": "vite build",
+    "preview": "vite preview",
+    "phone-preview": "vite build && vite preview --host"
+  },
+  "author": "",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "dexie": "^4.4.7"
+  },
+  "devDependencies": {
+    "vite": "^8.4.1",
+    "vite-plugin-pwa": "^2.0.0"
+  },
+  "private": true,
+  "type": "module"
+}

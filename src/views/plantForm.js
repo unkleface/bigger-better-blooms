@@ -1,0 +1,268 @@
+// The add / edit form.
+
+import {
+  blankPlant, getPlant, savePlant, listPlants, generateTagNumber, checkTagNumber,
+  displayName, normalizePlant, TAG_PATTERN, PLANT_KINDS, PLANT_STATUSES, LIGHT_PRESETS, COMMON_GENERA,
+} from '../plants.js';
+import { html, raw, centsToInput, parsePriceToCents, toast } from '../util.js';
+import { navigate } from '../router.js';
+
+export async function renderPlantForm(root, id) {
+  const isNew = !id;
+  let plant;
+  if (isNew) {
+    plant = blankPlant();
+    plant.tagNumber = await generateTagNumber();
+  } else {
+    plant = await getPlant(id);
+    if (!plant) { navigate('#/', { replace: true }); return; }
+  }
+  const all = await listPlants();
+  const genera = [...new Set([...all.map((p) => p.genus).filter(Boolean), ...COMMON_GENERA])].sort();
+  const sources = [...new Set(all.map((p) => p.acquired?.source).filter(Boolean))].sort();
+  const mixes = [...new Set(all.map((p) => p.pottingMix).filter(Boolean))].sort();
+  const cancelHref = isNew ? '#/' : `#/plant/${plant.id}`;
+
+  const text = (name, label, value, attrs = '') => html`
+    <label class="field">
+      <span class="label">${label}</span>
+      <input name="${name}" value="${value ?? ''}" ${raw(attrs)}>
+    </label>`;
+  const area = (name, label, value, placeholder = '') => html`
+    <label class="field">
+      <span class="label">${label}</span>
+      <textarea name="${name}" rows="2" placeholder="${placeholder}">${value ?? ''}</textarea>
+    </label>`;
+
+  root.innerHTML = html`
+    <header class="page-head with-back">
+      <a class="back" href="${cancelHref}">‹ Cancel</a>
+      <h1 class="head-title">${isNew ? 'New plant' : 'Edit plant'}</h1>
+      <button class="btn small primary" type="submit" form="plant-form">Save</button>
+    </header>
+
+    <form id="plant-form" novalidate>
+      <div class="form-error" id="form-error" role="alert" hidden></div>
+
+      <fieldset class="card">
+        <legend>Tag number</legend>
+        <div class="tag-input">
+          <span class="hash">#</span>
+          <input name="tagNumber" value="${plant.tagNumber}" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" aria-label="Tag number">
+          <button type="button" class="btn small" id="new-tag">New number</button>
+        </div>
+        <p class="hint">Write this number on the plant’s tag. It was picked at random; you can change it if this plant already has a number.</p>
+        <p class="field-error" data-error-for="tagNumber" hidden></p>
+      </fieldset>
+
+      <fieldset class="card">
+        <legend>Name</legend>
+        ${text('name', 'Your name for it (optional)', plant.name, 'autocomplete="off" placeholder="e.g. Grandma’s Phal"')}
+        <label class="field">
+          <span class="label">Genus</span>
+          <input name="genus" value="${plant.genus}" list="genus-list" autocomplete="off" autocapitalize="words" placeholder="e.g. Phalaenopsis">
+          <datalist id="genus-list">${genera.map((g) => html`<option value="${g}">`)}</datalist>
+        </label>
+        <div class="field">
+          <span class="label">Type</span>
+          <div class="segmented" role="radiogroup" aria-label="Species or hybrid">
+            ${Object.entries(PLANT_KINDS).map(([k, label]) => html`
+              <label><input type="radio" name="kind" value="${k}" ${plant.kind === k ? raw('checked') : ''}><span>${label}</span></label>`)}
+          </div>
+        </div>
+        <div data-show-for="species unknown">
+          ${text('species', 'Species', plant.species, 'autocomplete="off" autocapitalize="none" placeholder="e.g. amabilis"')}
+        </div>
+        <div data-show-for="hybrid unknown">
+          ${text('hybridName', 'Hybrid (grex) name', plant.hybridName, 'autocomplete="off" autocapitalize="words" placeholder="e.g. Sogo Yukidian"')}
+        </div>
+        ${text('cultivar', 'Cultivar (optional)', plant.cultivar, 'autocomplete="off" autocapitalize="words" placeholder="e.g. V3"')}
+        <p class="field-error" data-error-for="name" hidden></p>
+      </fieldset>
+
+      <fieldset class="card">
+        <legend>Light (foot-candles)</legend>
+        <div class="chips">
+          ${LIGHT_PRESETS.map((p, i) => html`<button type="button" class="chip" data-preset="${i}">${p.label}<small>${p.minFc.toLocaleString()}–${p.maxFc.toLocaleString()}</small></button>`)}
+        </div>
+        <div class="two-col">
+          ${text('lightMin', 'Minimum fc', plant.light.minFc ?? '', 'inputmode="numeric" pattern="[0-9]*" placeholder="1000"')}
+          ${text('lightMax', 'Maximum fc', plant.light.maxFc ?? '', 'inputmode="numeric" pattern="[0-9]*" placeholder="1500"')}
+        </div>
+        <p class="hint" id="preset-hint"></p>
+        <p class="field-error" data-error-for="light" hidden></p>
+      </fieldset>
+
+      <fieldset class="card">
+        <legend>Care</legend>
+        ${area('watering', 'Watering', plant.watering, 'e.g. When the mix is almost dry, about every 7 days')}
+        ${area('fertilizer', 'Fertilizer', plant.fertilizer, 'e.g. ¼ strength every watering, flush monthly')}
+        ${area('dormancy', 'Dormancy / rest notes', plant.dormancy, 'e.g. Cooler and drier Dec–Feb')}
+      </fieldset>
+
+      <fieldset class="card">
+        <legend>Potting</legend>
+        ${text('lastRepotDate', 'Last repot date', plant.lastRepotDate, 'type="date"')}
+        <label class="field">
+          <span class="label">Potting mix</span>
+          <input name="pottingMix" value="${plant.pottingMix}" list="mix-list" autocomplete="off" placeholder="e.g. Fine bark + perlite">
+          <datalist id="mix-list">${mixes.map((m) => html`<option value="${m}">`)}</datalist>
+        </label>
+      </fieldset>
+
+      <fieldset class="card">
+        <legend>Where it came from</legend>
+        ${text('acquiredDate', 'Purchase date', plant.acquired.date, 'type="date"')}
+        <label class="field">
+          <span class="label">Source</span>
+          <input name="acquiredSource" value="${plant.acquired.source}" list="source-list" autocomplete="off" placeholder="e.g. Spring orchid show">
+          <datalist id="source-list">${sources.map((s) => html`<option value="${s}">`)}</datalist>
+        </label>
+        ${text('price', 'Price ($)', centsToInput(plant.acquired.priceCents), 'inputmode="decimal" autocomplete="off" placeholder="0.00"')}
+        <p class="field-error" data-error-for="price" hidden></p>
+      </fieldset>
+
+      <fieldset class="card">
+        <legend>Health</legend>
+        ${area('pestNotes', 'Pest & disease notes', plant.pestNotes, 'e.g. Mealybugs treated Oct 2026')}
+      </fieldset>
+
+      <fieldset class="card">
+        <legend>More</legend>
+        <label class="switch-row">
+          <span>🌸 In bloom now</span>
+          <input type="checkbox" role="switch" name="inBloom" ${plant.inBloom ? raw('checked') : ''}>
+        </label>
+        <label class="field">
+          <span class="label">Status</span>
+          <select name="status">
+            ${Object.entries(PLANT_STATUSES).map(([k, label]) => html`<option value="${k}" ${plant.status === k ? raw('selected') : ''}>${label}</option>`)}
+          </select>
+        </label>
+        ${area('notes', 'Other notes', plant.notes)}
+      </fieldset>
+
+      <div class="actions">
+        <button class="btn primary block" type="submit">${isNew ? 'Add plant' : 'Save changes'}</button>
+        <a class="btn block" href="${cancelHref}">Cancel</a>
+      </div>
+    </form>
+  `;
+
+  const form = root.querySelector('#plant-form');
+  const f = (name) => form.elements[name];
+
+  // Show the Species and/or Hybrid name boxes depending on the chosen type.
+  function updateKind() {
+    const kind = form.querySelector('input[name="kind"]:checked')?.value || 'unknown';
+    form.querySelectorAll('[data-show-for]').forEach((el) => { el.hidden = !el.dataset.showFor.split(' ').includes(kind); });
+  }
+  form.querySelectorAll('input[name="kind"]').forEach((r) => r.addEventListener('change', updateKind));
+  updateKind();
+
+  // Light presets fill in min/max.
+  function updatePresetHighlight() {
+    const min = Number(f('lightMin').value), max = Number(f('lightMax').value);
+    let hint = '';
+    form.querySelectorAll('[data-preset]').forEach((b) => {
+      const p = LIGHT_PRESETS[b.dataset.preset];
+      const on = p.minFc === min && p.maxFc === max;
+      b.setAttribute('aria-pressed', String(on));
+      if (on) hint = p.hint;
+    });
+    root.querySelector('#preset-hint').textContent = hint;
+  }
+  form.querySelectorAll('[data-preset]').forEach((b) => b.addEventListener('click', () => {
+    const p = LIGHT_PRESETS[b.dataset.preset];
+    f('lightMin').value = p.minFc;
+    f('lightMax').value = p.maxFc;
+    updatePresetHighlight();
+  }));
+  f('lightMin').addEventListener('input', updatePresetHighlight);
+  f('lightMax').addEventListener('input', updatePresetHighlight);
+  updatePresetHighlight();
+
+  root.querySelector('#new-tag').addEventListener('click', async () => {
+    f('tagNumber').value = await generateTagNumber();
+    showError('tagNumber', '');
+  });
+
+  function showError(key, message) {
+    const el = form.querySelector(`[data-error-for="${key}"]`);
+    el.textContent = message;
+    el.hidden = !message;
+  }
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errors = {};
+    const tagNumber = f('tagNumber').value.trim();
+    const priceCents = parsePriceToCents(f('price').value);
+    const minFc = f('lightMin').value.trim() === '' ? null : Number(f('lightMin').value.trim().replace(/,/g, ''));
+    const maxFc = f('lightMax').value.trim() === '' ? null : Number(f('lightMax').value.trim().replace(/,/g, ''));
+
+    if (!TAG_PATTERN.test(tagNumber)) errors.tagNumber = 'Use 1 to 6 digits, numbers only.';
+    if (Number.isNaN(priceCents)) errors.price = 'Enter a price like 24.99, or leave it empty.';
+    if ([minFc, maxFc].some((n) => n != null && (!Number.isInteger(n) || n < 0 || n > 20000))) {
+      errors.light = 'Use whole numbers between 0 and 20,000.';
+    } else if (minFc != null && maxFc != null && minFc > maxFc) {
+      errors.light = 'The minimum is higher than the maximum.';
+    }
+
+    const updated = normalizePlant({
+      ...plant,
+      tagNumber,
+      name: f('name').value,
+      genus: f('genus').value,
+      kind: form.querySelector('input[name="kind"]:checked')?.value || 'unknown',
+      species: f('species').value,
+      hybridName: f('hybridName').value,
+      cultivar: f('cultivar').value,
+      light: { minFc, maxFc },
+      watering: f('watering').value,
+      fertilizer: f('fertilizer').value,
+      dormancy: f('dormancy').value,
+      lastRepotDate: f('lastRepotDate').value,
+      pottingMix: f('pottingMix').value,
+      acquired: { ...plant.acquired, date: f('acquiredDate').value, source: f('acquiredSource').value, priceCents: Number.isNaN(priceCents) ? null : priceCents },
+      pestNotes: f('pestNotes').value,
+      inBloom: f('inBloom').checked,
+      status: f('status').value,
+      notes: f('notes').value,
+    });
+    // Keep only the name box that matches the chosen type.
+    if (updated.kind === 'species') updated.hybridName = '';
+    if (updated.kind === 'hybrid') updated.species = '';
+
+    if (!updated.name && !updated.genus) errors.name = 'Give it a name or a genus, so you can find it later.';
+
+    if (!errors.tagNumber) {
+      const check = await checkTagNumber(tagNumber, plant.id);
+      if (!check.ok) errors.tagNumber = `Tag #${tagNumber} is already used by “${displayName(check.owner)}”.`;
+      else if (check.retired && tagNumber !== plant.tagNumber
+        && !confirm(`Tag #${tagNumber} belonged to a plant that was deleted or renumbered. Use it for this plant anyway?`)) {
+        errors.tagNumber = 'Choose a different number, or tap “New number”.';
+      }
+    }
+
+    for (const key of ['tagNumber', 'name', 'light', 'price']) showError(key, errors[key] || '');
+    const formError = root.querySelector('#form-error');
+    if (Object.keys(errors).length) {
+      formError.textContent = 'Please fix the highlighted items below.';
+      formError.hidden = false;
+      form.querySelector('.field-error:not([hidden])')?.closest('fieldset')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+    formError.hidden = true;
+
+    try {
+      const saved = await savePlant(updated);
+      toast(isNew ? `Added ${displayName(saved)} 🌱` : 'Saved');
+      navigate(`#/plant/${saved.id}`, { replace: true });
+    } catch (err) {
+      formError.textContent = `Couldn’t save: ${err.message}`;
+      formError.hidden = false;
+      formError.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  });
+}
