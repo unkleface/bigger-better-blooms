@@ -9,12 +9,16 @@ import { renderDashboard } from './views/dashboard.js';
 import { renderPlantDetail } from './views/plantDetail.js';
 import { renderPlantForm } from './views/plantForm.js';
 import { renderBackup } from './views/backup.js';
+import { renderSettings } from './views/settings.js';
+import { renderImportReview } from './views/importReview.js';
 
 route(/^#\/?$/, renderDashboard);
 route(/^#\/new$/, (root) => renderPlantForm(root, null));
 route(/^#\/plant\/([^/]+)$/, renderPlantDetail);
 route(/^#\/plant\/([^/]+)\/edit$/, renderPlantForm);
 route(/^#\/backup$/, renderBackup);
+route(/^#\/settings$/, renderSettings);
+route(/^#\/import$/, renderImportReview);
 
 startRouter();
 requestPersistentStorage();

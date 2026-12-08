@@ -250,10 +250,25 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); out
 .tips { padding-left: 1.2em; margin: 0; }
 .tips li { margin-bottom: 8px; }
 
+/* ---------- Claude AI ---------- */
+.ai-card { background: linear-gradient(135deg, #f3eefb, #eef6f0); }
+.ai-btn { position: relative; margin-top: 0; }
+.ai-btn.busy { opacity: .6; pointer-events: none; }
+.ai-btn.busy::after { content: ""; width: 16px; height: 16px; margin-left: 8px; border: 2px solid #fff; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.ai-hint { margin: 0 2px 12px; }
+.ai-filled input, .ai-filled textarea, .ai-filled select, input.ai-filled, .ai-filled .segmented { background-color: #f3eefb; border-color: #a58bd6; }
+.review-list { list-style: none; padding: 0; margin: 12px 0 0; }
+.review-row { padding: 0; margin-bottom: 10px; }
+.review-check { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; cursor: pointer; }
+.review-check input { width: 24px; height: 24px; margin-top: 2px; flex: none; accent-color: var(--brand); }
+.review-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.warn-text { color: #9a6700; font-weight: 600; }
+
 /* ---------- Bottom tab bar ---------- */
 .tabbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
-  display: grid; grid-template-columns: repeat(3, 1fr);
+  display: grid; grid-template-columns: repeat(4, 1fr);
   height: calc(var(--tabbar-h) + var(--safe-bottom)); padding-bottom: var(--safe-bottom);
   background: rgba(255, 255, 255, .92); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
   border-top: 1px solid var(--line);

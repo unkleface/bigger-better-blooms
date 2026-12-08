@@ -16,8 +16,12 @@ export const BACKUP_FORMAT = 1;
 // itself a backup.)
 const TABLES = ['plants', 'retiredTags', 'settings', 'locations', 'events', 'photos', 'cycles', 'reminders'];
 
+// Settings that are never written into a backup file. The API key is
+// private to the person and this device.
+const SECRET_SETTINGS = new Set(['anthropicApiKey']);
+
 // Settings that describe *this device* and should not be copied by a restore.
-const DEVICE_ONLY_SETTINGS = new Set(['lastBackupAt']);
+const DEVICE_ONLY_SETTINGS = new Set(['lastBackupAt', ...SECRET_SETTINGS]);
 
 // ---------- Turning pictures into text and back ----------
 
@@ -58,7 +62,11 @@ async function decode(value) {
 
 export async function buildBackupData() {
   const tables = {};
-  for (const name of TABLES) tables[name] = await encode(await db.table(name).toArray());
+  for (const name of TABLES) {
+    let rows = await db.table(name).toArray();
+    if (name === 'settings') rows = rows.filter((r) => !SECRET_SETTINGS.has(r.key));
+    tables[name] = await encode(rows);
+  }
   return {
     app: APP_ID,
     format: BACKUP_FORMAT,

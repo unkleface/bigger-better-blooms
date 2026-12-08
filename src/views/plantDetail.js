@@ -68,6 +68,7 @@ export async function renderPlantDetail(root, id) {
         ${p.kind !== 'hybrid' ? row('Species', p.species ? html`<i>${p.species}</i>` : '') : ''}
         ${p.kind !== 'species' ? row('Hybrid (grex) name', p.hybridName) : ''}
         ${row('Cultivar', p.cultivar ? `‘${p.cultivar}’` : '')}
+        ${p.parentage || p.kind === 'hybrid' ? row('Parentage', p.parentage) : ''}
       </dl>
     </section>
 

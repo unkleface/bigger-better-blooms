@@ -47,7 +47,7 @@ async function render() {
     window.scrollTo(0, hash === '#/' ? scrollMemory.get(hash) || 0 : 0);
     document.querySelectorAll('.tabbar a').forEach((a) => {
       const tab = a.dataset.tab;
-      const active = tab === 'home' ? hash === '#/' || hash.startsWith('#/plant/') : hash.startsWith(`#/${tab}`);
+      const active = tab === 'home' ? hash === '#/' || hash.startsWith('#/plant/') : tab === 'new' ? hash === '#/new' || hash === '#/import' : hash.startsWith(`#/${tab}`);
       if (active) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
     return;

@@ -12,6 +12,7 @@
   "author": "",
   "license": "UNLICENSED",
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0",
     "dexie": "^4.4.7"
   },
   "devDependencies": {

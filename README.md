@@ -80,6 +80,20 @@ npm run dev
 Every time new changes are pushed to GitHub, the site updates itself. The
 installed app shows an **Update** banner when a new version is ready.
 
+## Claude AI features (bring your own key)
+
+The **Settings** tab lets each person connect their own Anthropic API key. Then on
+**Add plant** you can tap **Fill in from a photo** and pick a picture of a plant tag,
+a list or spreadsheet screenshot, a receipt or a care sheet. Claude reads it and fills
+in the form. If it finds several plants, you get a list to review first.
+
+- Each person pays for their own use through their own key. Nobody shares a bill.
+- The key stays on that device only. It is never put in backup files and never sent
+  anywhere except straight to Anthropic.
+- Get a key at console.anthropic.com: add credit under Billing (a monthly spend limit
+  is a good idea), then create a key under API Keys.
+- A Claude.ai subscription can't be used here. The API is billed separately.
+
 ## Keeping your data safe
 
 - Data lives **only on the device and in the place you used it**. The Home

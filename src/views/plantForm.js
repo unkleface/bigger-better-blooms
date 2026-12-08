@@ -6,6 +6,8 @@ import {
 } from '../plants.js';
 import { html, raw, centsToInput, parsePriceToCents, toast } from '../util.js';
 import { navigate } from '../router.js';
+import { hasApiKey, readPlantsFromImages } from '../ai.js';
+import { setPendingImport } from './importReview.js';
 
 export async function renderPlantForm(root, id) {
   const isNew = !id;
@@ -22,6 +24,7 @@ export async function renderPlantForm(root, id) {
   const sources = [...new Set(all.map((p) => p.acquired?.source).filter(Boolean))].sort();
   const mixes = [...new Set(all.map((p) => p.pottingMix).filter(Boolean))].sort();
   const cancelHref = isNew ? '#/' : `#/plant/${plant.id}`;
+  const aiReady = await hasApiKey();
 
   const text = (name, label, value, attrs = '') => html`
     <label class="field">
@@ -43,6 +46,16 @@ export async function renderPlantForm(root, id) {
 
     <form id="plant-form" novalidate>
       <div class="form-error" id="form-error" role="alert" hidden></div>
+
+      ${aiReady ? html`
+        <section class="card ai-card">
+          <label class="btn primary block ai-btn" id="ai-label">
+            ✨ ${isNew ? 'Fill from photo' : 'Fill empty fields from photo'}
+            <input type="file" id="ai-file" accept="image/*" multiple class="sr-only">
+          </label>
+          <p class="hint" id="ai-status">Take or choose up to 5 photos: a plant tag, a list or spreadsheet screenshot, a receipt or a care sheet.</p>
+        </section>` : isNew ? html`
+        <p class="hint ai-hint">Tip: add your Anthropic key in <a href="#/settings">Settings</a> to fill this form from a photo.</p>` : ''}
 
       <fieldset class="card">
         <legend>Tag number</legend>
@@ -77,6 +90,7 @@ export async function renderPlantForm(root, id) {
           ${text('hybridName', 'Hybrid (grex) name', plant.hybridName, 'autocomplete="off" autocapitalize="words" placeholder="e.g. Sogo Yukidian"')}
         </div>
         ${text('cultivar', 'Cultivar (optional)', plant.cultivar, 'autocomplete="off" autocapitalize="words" placeholder="e.g. V3"')}
+        ${text('parentage', 'Parentage (optional)', plant.parentage, 'autocomplete="off" placeholder="e.g. Phal. A × Phal. B"')}
         <p class="field-error" data-error-for="name" hidden></p>
       </fieldset>
 
@@ -193,6 +207,73 @@ export async function renderPlantForm(root, id) {
     el.hidden = !message;
   }
 
+  // ---- Fill from photo (Claude) ----
+  const aiFile = root.querySelector('#ai-file');
+  aiFile?.addEventListener('change', async () => {
+    const files = [...aiFile.files];
+    aiFile.value = '';
+    if (!files.length) return;
+    const status = root.querySelector('#ai-status');
+    const label = root.querySelector('#ai-label');
+    label.classList.add('busy');
+    status.classList.remove('field-error');
+    status.textContent = `Reading ${files.length === 1 ? 'your photo' : `${files.length} photos`} with Claude… this can take up to a minute.`;
+    try {
+      const result = await readPlantsFromImages(files);
+      if (result.plants.length === 0) {
+        status.textContent = result.message || 'Claude didn’t find any plant details in that image.';
+      } else if (result.plants.length === 1) {
+        const count = applyToForm(result.plants[0], { onlyEmpty: !isNew });
+        status.textContent = count
+          ? `✓ Claude filled ${count} field${count === 1 ? '' : 's'} (highlighted). Check them, then tap ${isNew ? 'Add plant' : 'Save changes'}.`
+          : 'Claude found this plant, but there was nothing new to fill in.';
+        if (result.message) status.textContent += ` ${result.message}`;
+        updateKind();
+        updatePresetHighlight();
+      } else {
+        setPendingImport(result);
+        navigate('#/import');
+        return;
+      }
+    } catch (err) {
+      status.textContent = err.message;
+      status.classList.add('field-error');
+    } finally {
+      label.classList.remove('busy');
+    }
+  });
+
+  // Puts Claude's values into the form. When onlyEmpty is set (editing an
+  // existing plant), fields you already filled are left alone.
+  function applyToForm(p, { onlyEmpty }) {
+    let count = 0;
+    const put = (name, value) => {
+      if (value == null || value === '') return;
+      const el = f(name);
+      if (!el || (onlyEmpty && el.value.trim() !== '')) return;
+      if (name === 'notes' && el.value.trim()) value = `${el.value.trim()}\n${value}`;
+      el.value = value;
+      el.closest('.field, .tag-input')?.classList.add('ai-filled');
+      count++;
+    };
+    if (p.tagNumber && isNew) put('tagNumber', p.tagNumber);
+    for (const k of ['name', 'genus', 'species', 'hybridName', 'cultivar', 'parentage', 'watering', 'fertilizer', 'dormancy', 'lastRepotDate', 'pottingMix', 'pestNotes', 'notes']) put(k, p[k]);
+    put('lightMin', p.light?.minFc);
+    put('lightMax', p.light?.maxFc);
+    put('acquiredDate', p.acquired?.date);
+    put('acquiredSource', p.acquired?.source);
+    if (p.acquired?.priceCents != null) put('price', centsToInput(p.acquired.priceCents));
+    if (p.kind) {
+      const current = form.querySelector('input[name="kind"]:checked')?.value;
+      if (!onlyEmpty || current === 'unknown') {
+        const radio = form.querySelector(`input[name="kind"][value="${p.kind}"]`);
+        if (radio && !radio.checked) { radio.checked = true; radio.closest('.field')?.classList.add('ai-filled'); count++; }
+      }
+    }
+    return count;
+  }
+  form.addEventListener('input', (e) => e.target.closest('.ai-filled')?.classList.remove('ai-filled'));
+
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const errors = {};
@@ -218,6 +299,7 @@ export async function renderPlantForm(root, id) {
       species: f('species').value,
       hybridName: f('hybridName').value,
       cultivar: f('cultivar').value,
+      parentage: f('parentage').value,
       light: { minFc, maxFc },
       watering: f('watering').value,
       fertilizer: f('fertilizer').value,
