@@ -50,6 +50,9 @@ export function blankPlant() {
     watering: '',
     fertilizer: '',
     dormancy: '',
+    temperature: '',          // e.g. "Days 70–85°F, nights 55–65°F"
+    humidity: '',             // e.g. "50–70%"
+    careInfo: null,           // from a care lookup: { summary, basis, confidence, sources: [{ title, url }], lookedUpAt }
     acquired: { date: '', source: '', priceCents: null, currency: 'USD' },
     lastRepotDate: '',
     pottingMix: '',
@@ -84,7 +87,8 @@ export function normalizePlant(input) {
   p.cultivar = str(p.cultivar).replace(/^['‘’"]+|['‘’"]+$/g, '');
   p.parentage = str(p.parentage);
   p.light = { minFc: numOrNull(p.light?.minFc), maxFc: numOrNull(p.light?.maxFc) };
-  for (const k of ['watering', 'fertilizer', 'dormancy', 'pottingMix', 'pestNotes', 'notes']) p[k] = str(p[k]);
+  for (const k of ['watering', 'fertilizer', 'dormancy', 'temperature', 'humidity', 'pottingMix', 'pestNotes', 'notes']) p[k] = str(p[k]);
+  p.careInfo = normalizeCareInfo(p.careInfo);
   const a = p.acquired || {};
   p.acquired = {
     date: isISODate(a.date) ? a.date : '',
@@ -98,6 +102,24 @@ export function normalizePlant(input) {
   p.createdAt = Number(p.createdAt) || Date.now();
   p.updatedAt = Number(p.updatedAt) || p.createdAt;
   return p;
+}
+
+// Where a plant's care details came from (a care lookup). Kept tidy and safe:
+// only http(s) links are allowed.
+export function normalizeCareInfo(c) {
+  if (!c || typeof c !== 'object') return null;
+  const sources = (Array.isArray(c.sources) ? c.sources : [])
+    .filter((s) => s && /^https?:\/\//i.test(str(s.url)))
+    .map((s) => ({ title: str(s.title).slice(0, 200), url: str(s.url).slice(0, 500) }))
+    .slice(0, 10);
+  const out = {
+    summary: str(c.summary).slice(0, 600),
+    basis: ['species', 'parents', 'genus'].includes(c.basis) ? c.basis : '',
+    confidence: ['high', 'medium', 'low'].includes(c.confidence) ? c.confidence : '',
+    sources,
+    lookedUpAt: Number(c.lookedUpAt) || null,
+  };
+  return out.summary || sources.length ? out : null;
 }
 
 // "phalaenopsis" -> "Phalaenopsis"

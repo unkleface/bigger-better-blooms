@@ -8,6 +8,12 @@ import { html, formatDate, formatMoney, formatNumber, formatDateTime, toast, plu
 import { navigate } from '../router.js';
 import { listPhotos, addPhotos, objectUrl, releaseObjectUrls, PHOTO_TAGS } from '../photos.js';
 import { openViewer } from './photoViewer.js';
+import { BASIS_TEXT, hostOf } from '../care.js';
+
+const isoDay = (ms) => {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
 
 function lightText(light) {
   const { minFc, maxFc } = light || {};
@@ -110,7 +116,16 @@ export async function renderPlantDetail(root, id, { scrollTo } = {}) {
         ${row('Watering', p.watering, { multiline: true })}
         ${row('Fertilizer', p.fertilizer, { multiline: true })}
         ${row('Dormancy / rest', p.dormancy, { multiline: true })}
+        ${row('Temperature', p.temperature, { multiline: true })}
+        ${row('Humidity', p.humidity, { multiline: true })}
       </dl>
+      ${p.careInfo ? html`
+        <div class="care-info">
+          <p class="small"><strong>Care sources</strong>${p.careInfo.lookedUpAt ? html` <span class="muted">· looked up ${formatDate(isoDay(p.careInfo.lookedUpAt))}</span>` : ''}</p>
+          ${p.careInfo.summary || p.careInfo.basis ? html`<p class="small">${[BASIS_TEXT[p.careInfo.basis], p.careInfo.summary].filter(Boolean).join(' ')}${p.careInfo.confidence ? html` <span class="pill ${p.careInfo.confidence === 'low' ? 'muted-pill' : ''}">${p.careInfo.confidence} confidence</span>` : ''}</p>` : ''}
+          ${p.careInfo.sources.length ? html`<ul class="source-list">${p.careInfo.sources.map((src) => html`<li><a href="${src.url}" target="_blank" rel="noopener noreferrer">${src.title || hostOf(src.url)}</a> <span class="muted small">${hostOf(src.url)}</span></li>`)}</ul>` : ''}
+        </div>` : ''}
+      <a class="btn block" href="#/plant/${p.id}/care">🔎 ${p.careInfo ? 'Look up care again' : 'Look up care'}</a>
     </section>
 
     <section class="card">

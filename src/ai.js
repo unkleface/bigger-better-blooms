@@ -11,6 +11,7 @@
 import { getSetting, setSetting, db } from './db.js';
 import { isISODate, parsePriceToCents, todayISO } from './util.js';
 import { tidyGenus, PLANT_KINDS } from './plants.js';
+import { CARE_RULES, describePlant, parseCareAnswer, dedupeSources, hostOf } from './care.js';
 
 export const API_KEY_SETTING = 'anthropicApiKey';
 export const AI_MODEL = 'claude-opus-5-5';
@@ -52,7 +53,7 @@ export class AiError extends Error {
 // Turns library errors into plain-language messages.
 function explain(err, Anthropic) {
   if (err instanceof AiError) return err;
-  if (!navigator.onLine) return new AiError('offline', 'You’re offline. Reading photos needs an internet connection.');
+  if (!navigator.onLine) return new AiError('offline', 'You’re offline. This needs an internet connection.');
   if (err instanceof Anthropic.AuthenticationError) return new AiError('auth', 'Anthropic rejected this API key. Check it in Settings, or create a new one.');
   if (err instanceof Anthropic.PermissionDeniedError) return new AiError('permission', 'This API key isn’t allowed to use this model. Check your Anthropic Console account.');
   if (err instanceof Anthropic.RateLimitError) return new AiError('rate', 'Too many requests right now. Wait a minute and try again.');
@@ -60,7 +61,7 @@ function explain(err, Anthropic) {
     if (/credit|billing|balance/i.test(err.message)) return new AiError('billing', 'Your Anthropic account is out of credit. Add credit in the Anthropic Console (Billing), then try again.');
     return new AiError('bad-request', `Anthropic couldn’t process this: ${err.message}`);
   }
-  if (err instanceof Anthropic.APIConnectionTimeoutError) return new AiError('timeout', 'Claude took too long to answer. Try again, or try fewer photos.');
+  if (err instanceof Anthropic.APIConnectionTimeoutError) return new AiError('timeout', 'Claude took too long to answer. Please try again.');
   if (err instanceof Anthropic.APIConnectionError) return new AiError('network', 'Couldn’t reach Anthropic. Check your internet connection and try again.');
   if (err instanceof Anthropic.InternalServerError) return new AiError('server', 'Anthropic is having trouble right now. Try again in a few minutes.');
   if (err instanceof Anthropic.APIError) return new AiError('api', `Anthropic error ${err.status ?? ''}: ${err.message}`);
@@ -248,4 +249,61 @@ function cleanAiPlant(a) {
   if (Object.keys(acquired).length) p.acquired = acquired;
   if (isISODate(t(a.lastRepotDate))) p.lastRepotDate = t(a.lastRepotDate);
   return p;
+}
+
+// ---------- Looking up care on the web ----------
+
+const CARE_SYSTEM = `You research orchid care for a home grower's collection app, using web search.
+
+${CARE_RULES}
+
+Answer briefly in plain text, then end with one JSON code block (and nothing after it) with these keys: plant, basis, confidence, lightMinFc, lightMaxFc, light, watering, fertilizer, dormancy, pottingMix, temperature, humidity, summary, sources (an array of { "title", "url" }). Use "" for anything you couldn't find, and null for unknown light numbers.`;
+
+const MAX_RESUMES = 4;
+
+// Searches the web with Claude and returns the cleaned care answer:
+// { plant, fields, lightText, info } (see cleanCare in care.js).
+export async function lookUpCare(plant) {
+  if (!navigator.onLine) throw new AiError('offline', 'You’re offline. Looking up care needs an internet connection.');
+  const { Anthropic } = await loadSdk();
+  try {
+    const client = await makeClient(Anthropic);
+    const messages = [{ role: 'user', content: `Research care for this orchid: ${describePlant(plant)}.` }];
+    let container;
+    let response;
+    const textParts = [];
+    const cited = [];
+    for (let round = 0; round <= MAX_RESUMES; round++) {
+      response = await client.beta.messages.create({
+        model: AI_MODEL,
+        max_tokens: 16000,
+        betas: ['server-side-fallback-2026-07-01'],
+        fallbacks: 'default',
+        system: CARE_SYSTEM,
+        output_config: { effort: 'medium' },
+        tools: [{ type: 'web_search_20260318', name: 'web_search', max_uses: 6 }],
+        ...(container ? { container } : {}),
+        messages,
+      }, { timeout: 240_000 });
+      if (response.container?.id) container = response.container.id;
+      for (const block of response.content) {
+        if (block.type !== 'text') continue;
+        textParts.push(block.text);
+        for (const c of block.citations || []) {
+          if (c.url) cited.push({ title: c.title || hostOf(c.url), url: c.url });
+        }
+      }
+      // A long search can pause; send it back unchanged to let it finish.
+      if (response.stop_reason !== 'pause_turn') break;
+      messages.push({ role: 'assistant', content: response.content });
+    }
+    if (response.stop_reason === 'refusal') throw new AiError('refusal', 'Claude couldn’t look this plant up. Try again, or use the Claude app instead.');
+    if (response.stop_reason === 'pause_turn') throw new AiError('too-long', 'The search took too long. Please try again.');
+    const parsed = parseCareAnswer(textParts.join(''));
+    if (!parsed.ok) throw new AiError('parse', 'Claude didn’t find usable care details for this plant. Check the name, or try the Claude app instead.');
+    parsed.care.info.sources = dedupeSources([...parsed.care.info.sources, ...cited]);
+    return parsed.care;
+  } catch (err) {
+    throw explain(err, Anthropic);
+  }
 }

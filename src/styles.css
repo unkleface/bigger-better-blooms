@@ -323,6 +323,22 @@ body.viewer-open { overflow: hidden; }
 .check-row { display: flex; gap: 10px; align-items: flex-start; margin-top: 10px; font-size: .92rem; cursor: pointer; }
 .check-row input { width: 22px; height: 22px; flex: none; margin: 0; accent-color: var(--brand); }
 
+/* ---------- Care lookup ---------- */
+.care-card { background: linear-gradient(135deg, #eef6f0, #f3eefb); }
+.care-card h2 { margin-bottom: 4px; }
+.care-card .ai-btn { margin-top: 10px; }
+.care-manual { margin-top: 6px; }
+.steps { padding-left: 1.3em; margin: 8px 0 0; }
+.steps li { margin-bottom: 12px; }
+.steps li::marker { font-weight: 700; color: var(--brand); }
+.steps .btn.block { margin-top: 0; }
+.care-request { margin-top: 8px; font-size: 14px !important; }
+#care-replace { margin-top: 8px; }
+.care-info { background: rgba(255,255,255,.7); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-top: 12px; }
+.care-info p { margin-bottom: 6px; }
+.source-list { margin: 0; padding-left: 1.2em; font-size: .9rem; }
+.source-list li { margin-bottom: 4px; overflow-wrap: anywhere; }
+
 /* ---------- Bottom tab bar ---------- */
 .tabbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;

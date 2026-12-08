@@ -16,6 +16,7 @@ route(/^#\/?$/, renderDashboard);
 route(/^#\/new$/, (root) => renderPlantForm(root, null));
 route(/^#\/plant\/([^/]+)$/, renderPlantDetail);
 route(/^#\/plant\/([^/]+)\/edit$/, renderPlantForm);
+route(/^#\/plant\/([^/]+)\/care$/, (root, id) => renderPlantForm(root, id, { focus: 'care' }));
 route(/^#\/backup$/, renderBackup);
 route(/^#\/settings$/, renderSettings);
 route(/^#\/import$/, renderImportReview);

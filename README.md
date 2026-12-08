@@ -92,6 +92,20 @@ Photos are stored in the app on your phone, shrunk to about 0.5 MB each. Your or
 in the Photos app are never changed. Backups include photos unless you switch that off
 on the Backup screen.
 
+## Look up care
+
+On a plant's page (or the add/edit form), tap **Look up care**. Claude searches trusted
+orchid sources (orchid societies, botanical gardens, species databases, specialist
+growers) for that species or hybrid and fills in light, watering, fertilizer, rest
+period, potting mix, temperature and humidity. The sources it used are saved with the
+plant and listed on its page. Fields you already filled in are kept unless you tap
+**Replace my values too**.
+
+- **With an API key:** one tap. Uses web search, about 20–50¢ per lookup.
+- **Without a key:** tap **Copy request for Claude**, paste it into the Claude app and
+  send, then copy Claude's whole answer back into the app and tap **Fill in care**.
+  This uses your Claude subscription at no extra cost.
+
 ## Claude AI features (bring your own key)
 
 The **Settings** tab lets each person connect their own Anthropic API key. Then on

@@ -6,11 +6,12 @@ import {
 } from '../plants.js';
 import { html, raw, centsToInput, parsePriceToCents, toast } from '../util.js';
 import { navigate } from '../router.js';
-import { hasApiKey, readPlantsFromImages } from '../ai.js';
+import { hasApiKey, readPlantsFromImages, lookUpCare } from '../ai.js';
+import { careRequestText, parseCareAnswer, CARE_FIELDS, BASIS_TEXT, hostOf } from '../care.js';
 import { setPendingImport } from './importReview.js';
 import { addPhotos, objectUrl } from '../photos.js';
 
-export async function renderPlantForm(root, id) {
+export async function renderPlantForm(root, id, { focus } = {}) {
   const isNew = !id;
   let plant;
   if (isNew) {
@@ -96,6 +97,38 @@ export async function renderPlantForm(root, id) {
         <p class="field-error" data-error-for="name" hidden></p>
       </fieldset>
 
+      <section class="card care-card" id="care-lookup">
+        <h2>🔎 Look up care</h2>
+        <p class="hint care-intro">Claude searches trusted orchid sources for this plant and fills in light, watering, fertilizer, rest period, potting mix, temperature and humidity. Fill in the genus (and species or hybrid name) first.</p>
+        ${aiReady ? html`
+          <button type="button" class="btn primary block ai-btn" id="care-go">🔎 Look up care with Claude</button>
+          <p class="hint">Uses your API key: about 20–50¢ and 30–90 seconds per lookup.</p>
+          <button type="button" class="link" id="care-manual-toggle">Or use the Claude app instead (no extra cost)</button>` : ''}
+        <div class="care-manual" id="care-manual" ${aiReady ? raw('hidden') : ''}>
+          <ol class="steps">
+            <li>
+              <button type="button" class="btn block" id="care-copy">📋 Copy request for Claude</button>
+              <textarea id="care-request" class="care-request" rows="5" readonly hidden></textarea>
+            </li>
+            <li>
+              <a class="btn block" id="care-open" href="https://claude.ai/new" target="_blank" rel="noopener">Open Claude, paste and send ↗</a>
+              <p class="hint">Claude searches the web and ends its answer with a block of care details.</p>
+            </li>
+            <li>
+              <label class="field">
+                <span class="label">Copy Claude’s whole answer and paste it here</span>
+                <textarea id="care-paste" rows="4" placeholder="Paste Claude’s answer here"></textarea>
+              </label>
+              <button type="button" class="btn primary block" id="care-fill">Fill in care</button>
+            </li>
+          </ol>
+          ${aiReady ? '' : html`<p class="hint">Tip: with an Anthropic key in <a href="#/settings">Settings</a>, this becomes one tap.</p>`}
+        </div>
+        <p class="hint" id="care-status" role="status"></p>
+        <button type="button" class="btn small" id="care-replace" hidden>Replace my values too</button>
+        <div id="care-sources"></div>
+      </section>
+
       <fieldset class="card">
         <legend>Light (foot-candles)</legend>
         <div class="chips">
@@ -114,6 +147,8 @@ export async function renderPlantForm(root, id) {
         ${area('watering', 'Watering', plant.watering, 'e.g. When the mix is almost dry, about every 7 days')}
         ${area('fertilizer', 'Fertilizer', plant.fertilizer, 'e.g. ¼ strength every watering, flush monthly')}
         ${area('dormancy', 'Dormancy / rest notes', plant.dormancy, 'e.g. Cooler and drier Dec–Feb')}
+        ${area('temperature', 'Temperature', plant.temperature, 'e.g. Days 70–85°F, nights 55–65°F')}
+        ${area('humidity', 'Humidity', plant.humidity, 'e.g. 50–70%')}
       </fieldset>
 
       <fieldset class="card">
@@ -276,6 +311,148 @@ export async function renderPlantForm(root, id) {
     }
   });
 
+  // ---- Look up care ----
+  let careInfo = null;  // where the care came from (saved with the plant)
+  let lastCare = null;  // the last answer, for "Replace my values too"
+  const careStatus = root.querySelector('#care-status');
+  const careReplace = root.querySelector('#care-replace');
+
+  // The plant as currently typed in the form.
+  const formPlant = () => ({
+    name: f('name').value.trim(),
+    genus: f('genus').value.trim(),
+    kind: form.querySelector('input[name="kind"]:checked')?.value || 'unknown',
+    species: f('species').value.trim(),
+    hybridName: f('hybridName').value.trim(),
+    cultivar: f('cultivar').value.trim(),
+    parentage: f('parentage').value.trim(),
+  });
+  function readyToLookUp() {
+    const p = formPlant();
+    if (p.genus || p.species || p.hybridName) return p;
+    careStatus.textContent = 'Fill in the genus first (and the species or hybrid name if you know it), so Claude knows what to look up.';
+    careStatus.classList.add('field-error');
+    f('genus').focus();
+    return null;
+  }
+
+  root.querySelector('#care-manual-toggle')?.addEventListener('click', (e) => {
+    root.querySelector('#care-manual').hidden = false;
+    e.target.hidden = true;
+  });
+
+  root.querySelector('#care-go')?.addEventListener('click', async (e) => {
+    careStatus.classList.remove('field-error');
+    const p = readyToLookUp();
+    if (!p) return;
+    const btn = e.currentTarget;
+    btn.classList.add('busy');
+    btn.disabled = true;
+    careStatus.textContent = 'Claude is searching trusted orchid sources… this usually takes 30–90 seconds.';
+    try {
+      showCare(await lookUpCare(p), { replace: false });
+    } catch (err) {
+      careStatus.textContent = err.message;
+      careStatus.classList.add('field-error');
+    } finally {
+      btn.classList.remove('busy');
+      btn.disabled = false;
+    }
+  });
+
+  root.querySelector('#care-copy').addEventListener('click', async () => {
+    careStatus.classList.remove('field-error');
+    const p = readyToLookUp();
+    if (!p) return;
+    const text = careRequestText(p);
+    const box = root.querySelector('#care-request');
+    try {
+      await navigator.clipboard.writeText(text);
+      box.hidden = true;
+      careStatus.textContent = '✓ Copied. Now open Claude, paste it and send.';
+    } catch {
+      // Clipboard not allowed here: show the text so it can be copied by hand.
+      box.value = text;
+      box.hidden = false;
+      box.focus();
+      box.select();
+      careStatus.textContent = 'Select all of this text and copy it, then open Claude and paste it.';
+    }
+  });
+
+  root.querySelector('#care-fill').addEventListener('click', () => {
+    careStatus.classList.remove('field-error');
+    const parsed = parseCareAnswer(root.querySelector('#care-paste').value);
+    if (!parsed.ok) {
+      careStatus.textContent = parsed.error;
+      careStatus.classList.add('field-error');
+      return;
+    }
+    showCare(parsed.care, { replace: false });
+    root.querySelector('#care-paste').value = '';
+  });
+
+  careReplace.addEventListener('click', () => { if (lastCare) showCare(lastCare, { replace: true }); });
+
+  // Fills the care fields. Unless replace is set, fields you already filled
+  // are kept.
+  function showCare(care, { replace }) {
+    lastCare = care;
+    careInfo = care.info;
+    let filled = 0;
+    const kept = [];
+    const put = (name, value) => {
+      const el = f(name);
+      if (!el || value == null || value === '') return;
+      if (el.value.trim() && el.value.trim() !== String(value) && !replace) { kept.push(name); return; }
+      if (el.value.trim() === String(value)) return;
+      el.value = value;
+      el.closest('.field')?.classList.add('ai-filled');
+      filled++;
+    };
+    for (const k of CARE_FIELDS) put(k, care.fields[k]);
+    if (care.fields.light) {
+      const { minFc, maxFc } = care.fields.light;
+      const has = f('lightMin').value.trim() || f('lightMax').value.trim();
+      if (has && !replace) kept.push('light');
+      else {
+        f('lightMin').value = minFc ?? '';
+        f('lightMax').value = maxFc ?? '';
+        f('lightMin').closest('.field').classList.add('ai-filled');
+        f('lightMax').closest('.field').classList.add('ai-filled');
+        filled++;
+        updatePresetHighlight();
+      }
+    }
+    let msg = filled
+      ? `✓ Filled ${filled} care field${filled === 1 ? '' : 's'} (highlighted). Check them, then tap ${isNew ? 'Add plant' : 'Save'}.`
+      : 'Nothing new to fill in.';
+    if (kept.length) msg += ` Kept ${kept.length === 1 ? 'one field' : `${kept.length} fields`} you’d already filled in.`;
+    const g = f('genus').value.trim().toLowerCase();
+    if (care.plant && g && !care.plant.toLowerCase().includes(g)) {
+      msg += ` Note: this answer is for “${care.plant}”. Make sure that’s this plant.`;
+    }
+    careStatus.textContent = msg;
+    careReplace.hidden = !kept.length || replace;
+    drawCareInfo(care.info);
+  }
+
+  function drawCareInfo(info) {
+    const box = root.querySelector('#care-sources');
+    box.innerHTML = html`
+      <div class="care-info">
+        ${info.summary || info.basis ? html`<p class="small">${[BASIS_TEXT[info.basis], info.summary].filter(Boolean).join(' ')}${info.confidence ? html` <span class="pill ${info.confidence === 'low' ? 'muted-pill' : ''}">${info.confidence} confidence</span>` : ''}</p>` : ''}
+        ${info.sources.length ? html`
+          <p class="small muted">Sources (saved with the plant):</p>
+          <ul class="source-list">${info.sources.map((s) => html`<li><a href="${s.url}" target="_blank" rel="noopener noreferrer">${s.title || hostOf(s.url)}</a> <span class="muted small">${hostOf(s.url)}</span></li>`)}</ul>` : ''}
+      </div>`;
+  }
+
+  if (focus === 'care') {
+    // After the screen is drawn (the router scrolls to the top first).
+    setTimeout(() => root.querySelector('#care-lookup')?.scrollIntoView({ block: 'start' }), 0);
+  }
+
   // Puts Claude's values into the form. When onlyEmpty is set (editing an
   // existing plant), fields you already filled are left alone.
   function applyToForm(p, { onlyEmpty }) {
@@ -337,6 +514,9 @@ export async function renderPlantForm(root, id) {
       watering: f('watering').value,
       fertilizer: f('fertilizer').value,
       dormancy: f('dormancy').value,
+      temperature: f('temperature').value,
+      humidity: f('humidity').value,
+      careInfo: careInfo ?? plant.careInfo,
       lastRepotDate: f('lastRepotDate').value,
       pottingMix: f('pottingMix').value,
       acquired: { ...plant.acquired, date: f('acquiredDate').value, source: f('acquiredSource').value, priceCents: Number.isNaN(priceCents) ? null : priceCents },
